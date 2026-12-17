@@ -515,6 +515,9 @@ set_target_properties(post-replay PROPERTIES BUILD_RPATH "${GGML_RPATH}")
 
 add_executable(trellis-server src/trellis-server.cpp src/trellis_cli.cpp src/trellis_args.cpp)
 target_include_directories(trellis-server PRIVATE ${CMAKE_SOURCE_DIR}/thirdparty/cpp-httplib)
+if(WIN32)
+  target_compile_definitions(trellis-server PRIVATE WIN32_LEAN_AND_MEAN)
+endif()
 target_link_libraries(trellis-server PRIVATE trellis_core Threads::Threads)
 set_target_properties(trellis-server PROPERTIES BUILD_RPATH "${GGML_RPATH}")
 

@@ -203,8 +203,9 @@ int main(int argc, char** argv) {
     } else {
         FILE* f = fopen(dump, "rb");
         if (!f) { fprintf(stderr, "cannot open %s\n", dump); return 1; }
-        if (fread(&V,4,1,f)+fread(&F,4,1,f)+fread(&Mv,4,1,f)+fread(&res,4,1,f) != 4 ||
-            V <= 0 || F <= 0 || Mv < 0 || res <= 0) return 1;
+        int hdr[4]; if (fread(hdr,4,4,f) != 4) return 1;
+        V = hdr[0]; F = hdr[1]; Mv = hdr[2]; res = hdr[3];
+        if (V <= 0 || F <= 0 || Mv < 0 || res <= 0) return 1;
         if (!geometry_res) geometry_res = res;
         verts.resize((size_t)V*3);
         faces.resize((size_t)F*3);
