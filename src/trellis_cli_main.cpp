@@ -3,6 +3,7 @@
 #include "trellis_run.h"
 #include <cstdio>
 #include <exception>
+#include <string>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -24,6 +25,12 @@ namespace { struct KeepAwake {}; }
 int main(int argc, char** argv) {
     // Keep stage progress visible when stdout is redirected to a file or pipe.
     setvbuf(stdout, nullptr, _IONBF, 0);
+
+    // The app checks an engine it has just installed with --version.
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+        printf("trellis-cli %s\n", TRELLIS_APP_VERSION);
+        return 0;
+    }
 
     trellis::TrellisParams p;
     if (!trellis::parse_args(argc, argv, p)) {
