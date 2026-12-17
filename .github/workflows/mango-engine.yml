@@ -1,0 +1,100 @@
+name: Mango engine (Windows)
+
+# Builds the `trellis` engine for Windows (CPU, Vulkan and CUDA 12) and, on a `trellis-*` tag, publishes the zips in a
+# release. The build options live in mango-ci/build.ps1, the same script used to build it on a development PC.
+# Run by hand (workflow_dispatch) it builds and uploads the zips as artifacts, without a release.
+on:
+  push:
+    tags: ["trellis-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The zips are named after the tag: trellis-v0.9.1-r1-win-cuda-12.zip (the app's catalog looks for this name).
+  NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'trellis-test' }}
+  VULKAN_VERSION: 1.4.309.0
+
+jobs:
+  build:
+    name: ${{ matrix.variant }}
+    runs-on: windows-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [cpu, vulkan, cuda-12]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # 12.4 is the version of the CUDA runtime the app adds to the zip (llama.cpp's cudart-12.4).
+      - name: CUDA 12.4
+        if: matrix.variant == 'cuda-12'
+        uses: Jimver/cuda-toolkit@v0.2.30
+        timeout-minutes: 60
+        with:
+          cuda: "12.4.1"
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
+
+      # The full SDK: it has glslc, which compiles the engine's shaders.
+      - name: Vulkan SDK
+        if: matrix.variant == 'vulkan'
+        run: |
+          curl.exe -o $env:RUNNER_TEMP/VulkanSDK-Installer.exe -L "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkansdk-windows-X64-${env:VULKAN_VERSION}.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
+
+      - name: SPIRV-Headers
+        if: matrix.variant == 'vulkan'
+        shell: bash
+        run: |
+          set -e
+          git clone --depth 1 --branch "vulkan-sdk-${VULKAN_VERSION}" https://github.com/KhronosGroup/SPIRV-Headers \
+            || git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers
+          cmake -S SPIRV-Headers -B SPIRV-Headers/build -DCMAKE_INSTALL_PREFIX="$PWD/spirv-headers-install"
+          cmake --build SPIRV-Headers/build --target install --config Release
+          echo "SPIRV_HEADERS_ROOT=$(cygpath -m "$PWD/spirv-headers-install")" >> "$GITHUB_ENV"
+
+      - name: Ninja
+        run: choco install ninja --no-progress -y
+
+      - name: Build
+        run: ./mango-ci/build.ps1 -Variant ${{ matrix.variant }} -Out "$env:RUNNER_TEMP\engine" -Zip "$env:GITHUB_WORKSPACE\${env:NAME}-win-${{ matrix.variant }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.variant }}
+          # Only the engine's zips: the workspace also holds the SDK downloads.
+          path: |
+            ${{ github.workspace }}/${{ env.NAME }}-win-*.zip
+            ${{ github.workspace }}/${{ env.NAME }}-win-*.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: zip
+          merge-multiple: true
+
+      # The notes carry each zip's size and sha256, in the form mango-engines.json wants.
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd zip
+          for z in *.zip; do
+            echo "- \`$z\`: size $(stat -c %s "$z"), sha256 $(cut -d' ' -f1 "$z.sha256")"
+          done > ../notes.md
+          gh release create "$NAME" --repo "$GITHUB_REPOSITORY" --title "$NAME" --notes-file ../notes.md ./*.zip ./*.zip.sha256
