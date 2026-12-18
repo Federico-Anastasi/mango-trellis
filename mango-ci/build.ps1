@@ -109,8 +109,8 @@ if ($Zip) {
     try {
         Assert-Dependencies $check
         if (-not $cuda) {
-            & "$check\trellis-cli.exe" --help 2>$null
-            if ($LASTEXITCODE -ne 0) { throw "trellis-cli.exe --help exited with $LASTEXITCODE" }
+            & "$check\trellis-cli.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "trellis-cli.exe --version exited with $LASTEXITCODE" }
         }
     } finally { Remove-Item $check -Recurse -Force }
 }
